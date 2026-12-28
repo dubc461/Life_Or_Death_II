@@ -63,6 +63,6 @@ jobs:
         run: |
           sha256sum --check SHA256SUMS.txt
           gh release create "$GITHUB_REF_NAME" --verify-tag \
-            --title "生死之间 II $GITHUB_REF_NAME" \
-            --notes '下载 Lord2_Setup_Suite.zip，完整解压后运行 Lord2Launcher.exe。ffmpeg-9.1-source.zip 为配套源码，运行时无需下载。' \
+            --title "《生死之间 II》兼容补丁 $GITHUB_REF_NAME" \
+            --notes '本版本提供《生死之间 II》的 Windows 兼容补丁与图形启动器，需自备原版游戏。下载 Lord2_Setup_Suite.zip，完整解压后运行 Lord2Launcher.exe。ffmpeg-9.1-source.zip 为配套源码，运行时无需下载。' \
             Lord2_Setup_Suite.zip ffmpeg-9.1-source.zip SHA256SUMS.txt
