@@ -1,6 +1,8 @@
-# 生死之间 II：末日传说
+# 《生死之间 II》兼容补丁
 
 游戏兼容补丁与图形启动器。
+
+**[下载最新版兼容补丁（ZIP）](https://github.com/dubc461/Life_Or_Death_II/releases/latest/download/Lord2_Setup_Suite.zip)**
 
 ## 构建
 
