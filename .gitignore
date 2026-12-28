@@ -1,0 +1,16 @@
+# Build and release outputs
+/Runtime/bin/
+/Launcher/dist/
+obj/
+
+# Original disc media supplied locally
+/Assets/bgm/*.wav
+*.iso
+
+# Local editor and OS files
+.vs/
+*.suo
+*.user
+.DS_Store
+Thumbs.db
+Desktop.ini
