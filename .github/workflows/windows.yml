@@ -1,0 +1,68 @@
+name: Windows build and release
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-2022
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Build and verify Windows distribution
+        shell: powershell
+        run: |
+          .\build_all.ps1
+          $exe = Get-Item Launcher/dist/Lord2_Setup_Suite/Lord2Launcher.exe
+          $version = $exe.VersionInfo.ProductVersion
+          Write-Host "Launcher version: $version"
+          if ($env:GITHUB_REF_TYPE -eq 'tag' -and $env:GITHUB_REF_NAME -cne $version) {
+            throw "Tag must match launcher version $version"
+          }
+      - name: Package FFmpeg source and calculate SHA-256
+        shell: powershell
+        run: |
+          Compress-Archive -LiteralPath Assets/source/ffmpeg-9.1.tar.xz,Assets/build_ffmpeg.sh -DestinationPath Launcher/dist/ffmpeg-9.1-source.zip
+          Set-Location Launcher/dist
+          Get-FileHash Lord2_Setup_Suite.zip,ffmpeg-9.1-source.zip | ForEach-Object {
+            $_.Hash.ToLowerInvariant() + '  ' + (Split-Path $_.Path -Leaf)
+          } | Set-Content SHA256SUMS.txt -Encoding ascii
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-distribution
+          compression-level: 0
+          if-no-files-found: error
+          path: |
+            Launcher/dist/Lord2_Setup_Suite.zip
+            Launcher/dist/ffmpeg-9.1-source.zip
+            Launcher/dist/SHA256SUMS.txt
+
+  release:
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: windows-distribution
+      - name: Verify and publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          sha256sum --check SHA256SUMS.txt
+          gh release create "$GITHUB_REF_NAME" --verify-tag \
+            --title "生死之间 II $GITHUB_REF_NAME" \
+            --notes '下载 Lord2_Setup_Suite.zip，完整解压后运行 Lord2Launcher.exe。ffmpeg-9.1-source.zip 为配套源码，运行时无需下载。' \
+            Lord2_Setup_Suite.zip ffmpeg-9.1-source.zip SHA256SUMS.txt
