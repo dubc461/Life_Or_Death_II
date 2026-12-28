@@ -3,8 +3,10 @@
 /Launcher/dist/
 obj/
 
-# Original disc media supplied locally
+# Keep the two required build inputs, ignore other disc media
 /Assets/bgm/*.wav
+!/Assets/bgm/LordII_Track2.wav
+!/Assets/bgm/LordII_Track3.wav
 *.iso
 
 # Local editor and OS files
