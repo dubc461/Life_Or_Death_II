@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
@@ -833,13 +834,16 @@ namespace Lord2Dist
             FileBatch.CheckPlain(converted);
             Directory.CreateDirectory(converted);
 
-            // Cinepak encodes one file on a single core. Bound concurrent encoders
-            // and aggregate their progress without touching the UI from worker threads.
-            var options = new ParallelOptions { MaxDegreeOfParallelism = Environment.ProcessorCount >= 4 ? 2 : 1 };
+            // Cinepak is single-threaded. Start the longest jobs first, without
+            // reserving a range of videos for the worker encoding Name.avi.
+            int cores = Environment.ProcessorCount;
+            var options = new ParallelOptions { MaxDegreeOfParallelism = cores >= 6 ? 3 : Math.Min(cores, 2) };
+            var queue = Partitioner.Create(Enumerable.Range(0, plan.Count).OrderByDescending(i => plan[i].Weight),
+                EnumerablePartitionerOptions.NoBuffering);
             double totalWeight = plan.Sum(job => job.Weight);
             var progress = new double[plan.Count];
             var failures = new string[plan.Count];
-            Parallel.For(0, plan.Count, options, i =>
+            Parallel.ForEach(queue, options, i =>
             {
                 VideoJob job = plan[i];
                 string output = Path.Combine(converted, job.Name);
@@ -891,8 +895,30 @@ namespace Lord2Dist
 
     internal static class Ffmpeg
     {
-        internal static readonly string Executable =
-            Path.Combine(PatchOps.LauncherDir, "tools", "ffmpeg.exe");
+        internal const string X64Tool = @"tools\ffmpeg.exe";
+        internal const string Arm64Tool = @"tools\ffmpeg-arm64.exe";
+        internal static readonly string Executable = ResolveTool();
+
+        [DllImport("kernel32.dll")]
+        private static extern bool IsWow64Process2(IntPtr process, out ushort processMachine, out ushort nativeMachine);
+
+        private static string ResolveTool()
+        {
+            // The launcher itself is x86 on both platforms.
+            const ushort Arm64 = 0xaa64;
+            string native = Path.Combine(PatchOps.LauncherDir, Arm64Tool);
+            if (File.Exists(native))
+            {
+                ushort processMachine, nativeMachine;
+                try
+                {
+                    if (IsWow64Process2(new IntPtr(-1), out processMachine, out nativeMachine) && nativeMachine == Arm64)
+                        return native;
+                }
+                catch (EntryPointNotFoundException) { } // Windows predating ARM64
+            }
+            return Path.Combine(PatchOps.LauncherDir, X64Tool);
+        }
 
         internal static bool DecodeTrack(string source, string output, out string error)
         {
@@ -939,7 +965,7 @@ namespace Lord2Dist
                 psi.StandardErrorEncoding = Encoding.UTF8;
 
                 StringBuilder errBuf = new StringBuilder();
-                const long MaxHardMs = 1800000L;  // 30 min per-file cap (ARM64 Cinepak Name.avi ~11.4 min)
+                const long MaxHardMs = 1800000L;  // 30 min per-file cap
                 const long MaxStallMs = 300000L;  // 5 min no-progress stall cap
                 Stopwatch sw = Stopwatch.StartNew();
                 long lastProgressMs = 0;

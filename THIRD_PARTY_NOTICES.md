@@ -1,21 +1,17 @@
 # 第三方声明
 
-## 代码与随包工具
+《生死之间 II：末日传说》及音乐归北京创意鹰翔科技发展有限公司及相关权利人所有。本补丁为非官方作品。
 
-- **[zlib / blast](https://github.com/madler/zlib/tree/master/contrib/blast)**。启动器的 `PkwareDcl` 由 Mark Adler 的 `blast.c` 修改并移植为 C#，用于解压原盘安装文件。zlib 许可原文见文末。
-- **[FFmpeg](https://ffmpeg.org/) 9.1**。构建脚本和启动器通过独立进程调用 `ffmpeg.exe` 处理音视频。随包版本采用 LGPL 2.1 或更高版本，许可全文见发布包 `tools/ffmpeg.LICENSE.txt`。发布时将[上游源码归档](https://ffmpeg.org/releases/ffmpeg-9.1.tar.xz)和 `Assets/build_ffmpeg.sh` 打包为 `ffmpeg-9.1-source.zip`，与安装包一同提供。
+- [zlib / blast](https://github.com/madler/zlib/tree/master/contrib/blast) 的 `blast.c` 由 Mark Adler 编写。启动器将其修改并移植为 C# 解压模块 `PkwareDcl`。
+- [FFmpeg](https://ffmpeg.org/) 9.1（x64、ARM64）采用 LGPL 2.1 或更高版本，见 `tools/ffmpeg.LICENSE.txt`。2026-12-30 修改了 `libavcodec/elbg.c` 以优化 Cinepak 编码。配套的 `ffmpeg-9.1-source.zip` 包含[上游源码](https://ffmpeg.org/releases/ffmpeg-9.1.tar.xz)、补丁和构建脚本。
 
 FFmpeg is a trademark of Fabrice Bellard, originator of the FFmpeg project.
 
-## 格式与设计参考
+## 技术参考
 
-- InstallShield 归档格式参考 [is3](https://github.com/wfr/is3)、[isextract](https://github.com/OmniBlade/isextract) 和 [unshield](https://github.com/twogood/unshield)。
-- DirectDraw 代理、窗口缩放和帧率控制参考 [cnc-ddraw](https://github.com/FunkyFr3sh/cnc-ddraw)、[DDrawCompat](https://github.com/narzoul/DDrawCompat) 和 [DxWrapper](https://github.com/elishacloud/dxwrapper)。
+- InstallShield 格式参考 [is3](https://github.com/wfr/is3)、[isextract](https://github.com/OmniBlade/isextract) 和 [unshield](https://github.com/twogood/unshield)。
+- DirectDraw 兼容层参考 [cnc-ddraw](https://github.com/FunkyFr3sh/cnc-ddraw)、[DDrawCompat](https://github.com/narzoul/DDrawCompat) 和 [DxWrapper](https://github.com/elishacloud/dxwrapper)。
 - 16 位安装程序兼容方案参考 [otvdm / winevdm](https://github.com/otya128/winevdm)。
-
-## 原版作品
-
-《生死之间 II：末日传说》及其音乐归北京创意鹰翔科技发展有限公司及相关权利人所有。本项目为非官方兼容补丁。
 
 ## blast.c 许可原文
 

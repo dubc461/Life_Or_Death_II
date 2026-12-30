@@ -1,0 +1,80 @@
+diff --git a/libavcodec/elbg.c b/libavcodec/elbg.c
+--- a/libavcodec/elbg.c
++++ b/libavcodec/elbg.c
+@@ -369,32 +369,66 @@ static void do_elbg(ELBGContext *restrict elbg, int *points, int numpoints,
+     int i, j, steps = 0;
+     int best_idx = 0;
+     int64_t last_error;
++    /* Lord2, 2026-12-30: exact vectorized search for Cinepak codebooks. */
++    uint8_t book[6][256];
+ 
+     elbg->error = INT64_MAX;
+     elbg->points = points;
+ 
+     do {
+         cell *free_cells = elbg->cell_buffer;
++        int compact = elbg->dim == 6 && elbg->num_cb <= 256;
+         last_error = elbg->error;
+         steps++;
+         memset(elbg->utility, 0, elbg->num_cb * sizeof(*elbg->utility));
+         memset(elbg->cells,   0, elbg->num_cb * sizeof(*elbg->cells));
+ 
+         elbg->error = 0;
+ 
++        /* Transpose Cinepak's six-byte vectors for SIMD. Keep the
++         * generic path for any other vector shape or component range. */
++        if (compact) {
++            unsigned mask = 0;
++            for (int k = 0; k < elbg->num_cb; k++)
++                for (int c = 0; c < 6; c++) {
++                    unsigned v = elbg->codebook[6 * k + c];
++                    mask |= v;
++                    book[c][k] = v;
++                }
++            compact = mask <= 255;
++        }
++
+         /* This loop evaluate the actual Voronoi partition. It is the most
+            costly part of the algorithm. */
+         for (i=0; i < numpoints; i++) {
+-            int best_dist = distance_limited(elbg->points   + i * elbg->dim,
+-                                             elbg->codebook + best_idx * elbg->dim,
+-                                             elbg->dim, INT_MAX);
+-            for (int k = 0; k < elbg->num_cb; k++) {
+-                int dist = distance_limited(elbg->points   + i * elbg->dim,
+-                                            elbg->codebook + k * elbg->dim,
+-                                            elbg->dim, best_dist);
+-                if (dist < best_dist) {
+-                    best_dist = dist;
+-                    best_idx = k;
++            int *const p = elbg->points + i * elbg->dim;
++            int best_dist = distance_limited(p, elbg->codebook + best_idx * elbg->dim,
++                                             elbg->dim, INT_MAX);
++            if (best_dist && compact &&
++                (unsigned)(p[0] | p[1] | p[2] | p[3] | p[4] | p[5]) <= 255) {
++                /* 6 * 255^2 fits in 19 bits. Break ties by the first index
++                 * only if the previous winner was strictly worse. */
++                unsigned best = UINT_MAX;
++                for (int k = 0; k < elbg->num_cb; k++) {
++                    unsigned dist = 0;
++                    for (int c = 0; c < 6; c++) {
++                        int d = p[c] - book[c][k];
++                        dist += d * d;
++                    }
++                    best = FFMIN(best, (dist << 8) | k);
++                }
++                if ((best >> 8) < best_dist) {
++                    best_dist = best >> 8;
++                    best_idx  = best & 255;
++                }
++            } else if (best_dist) {
++                for (int k = 0; k < elbg->num_cb; k++) {
++                    int dist = distance_limited(p, elbg->codebook + k * elbg->dim,
++                                                elbg->dim, best_dist);
++                    if (dist < best_dist) {
++                        best_dist = dist;
++                        best_idx = k;
++                    }
+                 }
+             }
+             elbg->nearest_cb[i] = best_idx;

@@ -4,7 +4,7 @@
 .assembly extern mscorlib {}
 .assembly ddraw
 {
-  .ver 1:0:0:0
+  .ver 1:0:1:0
 }
 .module ddraw.dll
 .imagebase 0x10000000

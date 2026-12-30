@@ -95,6 +95,7 @@ namespace Lord2Patch
 
             // B3: FixSimMinor (attack stale coords, queue refund, torpedo SM pre-check)
             new PatchSig("sim_atk_stale_xy",   0x0042fb16u, "8b 4e 68 8b 56 6c 89 4e 20 89 56 24"),
+            new PatchSig("sim_atk_ground",     0x0042d165u, "8b 4e 70 51 8b 0d d0 ae 45 00"),
             new PatchSig("sim_flushq_refund",  0x0042fcc3u, "84 c0 0f 84 9c 01 00 00"),
             new PatchSig("sim_torp_check_sm",  0x00430006u, "8b 44 d1 08 f6 c4 20 74 09"),
 
@@ -128,6 +129,73 @@ namespace Lord2Patch
             new PatchSig("sim_cappod_phys",    0x004377acu, "3b c1 7d 2b 8b d1"),
             new PatchSig("sim_torpedo_phys",   0x00437a66u, "a1 c8 ae 45 00"),
         };
+
+        private static uint EmitGroundAttack(Asm32 asm)
+        {
+            // Station_UpdateCombat normally evaluates a null station and clears
+            // both coordinates before its existing ground-fire code can run.
+            asm.Align(16);
+            uint entry = asm.Label("sim_atk_ground");
+            asm.B(0x8b, 0x4e, 0x70, 0x85, 0xc9);
+            asm.Jne("atk_target_id");
+            asm.B(0x83, 0x7e, 0x68, 0x00);
+            asm.Jl("atk_target_id");
+            asm.B(0x83, 0x7e, 0x6c, 0x00);
+            asm.Jl("atk_target_id");
+            asm.B(0xa1); asm.U32(GMainGame);
+            asm.B(0x8a, 0x40, 0x29, 0x38, 0x46, 0x12);
+            asm.Jne("atk_target_id");                       // leave AI orders unchanged
+            asm.Call("ground_weapon");
+            asm.B(0x85, 0xc0);
+            asm.JccAbs(0x84, 0x0042d185u);                 // invalid order: clear
+            asm.B(0x89, 0x86); asm.U32(0x144u);
+            asm.JmpAbs(0x0042d195u);                       // original range, aim and fire
+            asm.Label("atk_target_id");
+            asm.B(0x51, 0x8b, 0x0d); asm.U32(GStationMgr);
+            asm.JmpAbs(0x0042d16fu);
+
+            // ESI = shooter, EAX = usable surface weapon or zero. Preserve
+            // nonvolatile registers for both the order loop and combat tick.
+            asm.Align(16);
+            asm.Label("ground_weapon");
+            asm.B(0x53, 0x57, 0x0f, 0xb6, 0x46, 0x10);
+            asm.B(0x69, 0xf8); asm.U32(0xe8u);
+            asm.B(0xa1); asm.U32(GStationMgr);
+            asm.B(0x03, 0x78, 0x04);                       // edi = station definition
+            asm.B(0xf6, 0x47, 0x04, 0x10);
+            asm.Je("ground_none");
+            asm.B(0x8b, 0x46, 0x58, 0x85, 0xc0);
+            asm.Jle("ground_none");
+            asm.B(0xf6, 0x47, 0x09, 0x20);                 // full-charge weapon
+            asm.Je("ground_slots");
+            asm.B(0x3b, 0x46, 0x5c);
+            asm.Jl("ground_none");
+            asm.Label("ground_slots");
+            asm.B(0x33, 0xdb);
+            asm.Label("ground_slot");
+            asm.B(0x8b, 0x44, 0x9f, 0x40, 0x85, 0xc0);
+            asm.Jle("ground_next");
+            asm.B(0x56, 0x50);
+            asm.CallAbs(0x00419bc0u);                       // Weapon_GetProjectileIdPlus1
+            asm.B(0x66, 0x85, 0xc0);
+            asm.Je("ground_next");
+            asm.B(0x48, 0x50, 0x6a, 0x00, 0x50);
+            asm.CallAbs(0x00419960u);                       // Weapon_GetTargetModeScore: ground
+            asm.B(0x5a, 0x85, 0xc0);
+            asm.Jne("ground_ok");
+            asm.B(0x6a, 0x02, 0x52);
+            asm.CallAbs(0x00419960u);                       // or structures, never air-only
+            asm.B(0x85, 0xc0);
+            asm.Jne("ground_ok");
+            asm.Label("ground_next");
+            asm.B(0x43, 0x83, 0xfb, 0x02);
+            asm.Jb("ground_slot");
+            asm.Label("ground_none");
+            asm.B(0x33, 0xc0, 0x5f, 0x5b, 0xc3);
+            asm.Label("ground_ok");
+            asm.B(0x8b, 0x44, 0x9f, 0x40, 0x5f, 0x5b, 0xc3);
+            return entry;
+        }
 
         // The opposite turn also jumps directly to the old write at +5.
         // Reuse the same comparison and 16-bit write for both headings.
@@ -1281,6 +1349,8 @@ namespace Lord2Patch
                 asm.B(0xfe, 0x84, 0x10, 0xf0, 0x0b, 0x00, 0x00); // inc byte [eax+edx+0xbf0] (restore queue count)
                 asm.JmpAbs(0x0042e3f8u);
 
+                uint vaGroundAttack = EmitGroundAttack(asm);
+
                 // 12o. SIM-14: Station_SetAttackOrder copy fresh param_2/param_3 instead of stale +0x68/+0x6c
                 asm.Align(16);
                 uint vaAtkStaleXy = asm.Label("sim_atk_stale_xy");
@@ -1397,6 +1467,7 @@ namespace Lord2Patch
                     if (VerifyAndWrite(GetSig("sim_mineboat_clamp"), MakeTurnClamp(GetSig("sim_mineboat_clamp"), vaMineClamp), log)) ok++;
                     if (VerifyAndWrite(GetSig("sim_carrier_clamp"), MakeTurnClamp(GetSig("sim_carrier_clamp"), vaCarrierClamp), log)) ok++;
                     if (VerifyAndWrite(GetSig("sim_atk_stale_xy"),   MakeJmpPatch(0x0042fb16u, vaAtkStaleXy, 12), log)) ok++;
+                    if (VerifyAndWrite(GetSig("sim_atk_ground"),     MakeJmpPatch(0x0042d165u, vaGroundAttack, 10), log)) ok++;
                     if (VerifyAndWrite(GetSig("sim_flushq_refund"),  MakeJmpPatch(0x0042fcc3u, vaFlushQRefund, 8), log)) ok++;
                     if (VerifyAndWrite(GetSig("sim_torp_check_sm"),  MakeJmpPatch(0x00430006u, vaTorpCheckSm, 9), log)) ok++;
                     if (VerifyAndWrite(GetSig("sim_xfer_turrets"),   MakeJmpPatch(0x0043091eu, vaXferTurrets, 7), log)) ok++;
@@ -1405,8 +1476,8 @@ namespace Lord2Patch
                     if (VerifyAndWrite(GetSig("sim_unload_null"),    MakeJmpPatch(0x00431556u, vaUnloadNull, 9), log)) ok++;
                     if (VerifyAndWrite(GetSig("sim_dmg_fld1"),       new byte[] { 0xd9, 0xe8, 0x90, 0x90 }, log)) ok++;
                     if (VerifyAndWrite(GetSig("sim_blast_flame"),    new byte[] { 0x6a, 0x03, 0xe8, 0x00, 0x32, 0x00, 0x00 }, log)) ok++;
-                    if (ok == 35) applied.Add("fix_sim_minor(35/35)");
-                    else log("WARN: fix_sim_minor partial=" + ok + "/35");
+                    if (ok == 36) applied.Add("fix_sim_minor(36/36)");
+                    else log("WARN: fix_sim_minor partial=" + ok + "/36");
                 });
             }
         }

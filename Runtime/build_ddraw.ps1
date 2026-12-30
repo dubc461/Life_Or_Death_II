@@ -7,7 +7,7 @@ $ilasm = Join-Path $lordFramework 'ilasm.exe'
 if (-not (Test-Path -LiteralPath $ilasm -PathType Leaf)) { throw "Missing assembler: $ilasm" }
 $sources = $lordSharedSources + @(
     foreach ($name in @(
-        'DdrawProxy.cs', 'PatchEngine.cs', 'PatchFixes_UiInput.cs', 'PatchFixes_MapAiSave.cs',
+        'DdrawProxy.cs', 'BattleCursor.cs', 'PatchEngine.cs', 'PatchFixes_UiInput.cs', 'PatchFixes_MapAiSave.cs',
         'PatchFixes_SimCombat.cs', 'PatchFixes_GfxMedia.cs', 'PatchFixes_ThingNet.cs'
     )) { Join-Path $lordRuntimeSourceDir $name }
 )

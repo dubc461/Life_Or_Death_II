@@ -154,7 +154,7 @@ namespace Lord2Dist
             payload.Add(DiscConstants.LauncherExeName, LauncherPath);
             foreach (string name in SupportedGame.PatchFiles)
                 payload.Add(Path.Combine("patch", name), Path.Combine(patchDir, name));
-            foreach (string relative in new[] { @"tools\ffmpeg.exe", @"tools\ffmpeg.LICENSE.txt", "THIRD_PARTY_NOTICES.md" })
+            foreach (string relative in new[] { Ffmpeg.X64Tool, Ffmpeg.Arm64Tool, @"tools\ffmpeg.LICENSE.txt", "THIRD_PARTY_NOTICES.md" })
             {
                 string file = Path.Combine(LauncherDir, relative);
                 if (File.Exists(file)) payload.Add(relative, file);

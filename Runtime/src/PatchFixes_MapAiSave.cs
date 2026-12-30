@@ -1233,7 +1233,7 @@ namespace Lord2Patch
                 //   * If clean click with default Arrow (+0x6ac): pan camera centered on minimap click & jmp 0x0040c42b!
                 //   * If clean click with SELECT (+0x6b0): ClickSelect([esi+0x68c], [esi+0x690], shift) & jmp 0x0040c42b!
                 //   * If clean click with command cursor (+0x6b4/+0x6d8/etc.): set [esi+0x530]=1 (for FixGhostDrag) & jmp 0x0040bc21!
-                // - If press started on battlefield ([vaMmLmbDown]==0) and released over minimap as <40px aborted drag:
+                // - If press started on battlefield ([vaMmLmbDown]==0) and released over minimap as an aborted drag:
                 //   swallow to 0x0040c42b instead of mis-moving selected army to minimap point!
                 asm.Align(16);
                 uint vaMmUp = asm.Label("minimap_lmb_up");
@@ -1323,23 +1323,14 @@ namespace Lord2Patch
                 // If orphan release ([esi+0x530] == 0), pass through to 0x0040bc21 so FixGhostDrag handles it
                 asm.B(0x80, 0xbe, 0x30, 0x05, 0x00, 0x00, 0x00);
                 asm.JccAbs(0x84, 0x0040bc21u);
-                // If cursor released inside minimap while NOT a full >=40x40 box-select, cancel instead of mis-moving army!
+                // A box may extend over the minimap. Suppress only a stray click there.
                 asm.B(0x8b, 0x96, 0x44, 0x05, 0x00, 0x00);         // edx = [esi+0x544] (minimapSurface*)
                 asm.B(0x85, 0xd2); asm.JccAbs(0x84, 0x0040bc21u);
                 asm.B(0x8b, 0xc7, 0x2b, 0x42, 0x0c);               // eax = edi - [edx+0x0c]
                 asm.B(0x83, 0xf8, 0x78); asm.JccAbs(0x83, 0x0040bc21u);
                 asm.B(0x8b, 0xc5, 0x2b, 0x42, 0x10);               // eax = ebp - [edx+0x10]
                 asm.B(0x83, 0xf8, 0x78); asm.JccAbs(0x83, 0x0040bc21u);
-                // Inside minimap from battlefield press: check if |x2 - x1| >= 40 && |y2 - y1| >= 40
-                asm.B(0x8b, 0x86, 0x3c, 0x05, 0x00, 0x00);
-                asm.B(0x2b, 0x86, 0x34, 0x05, 0x00, 0x00);
-                asm.Jns("mmu_bx_p"); asm.B(0xf7, 0xd8); asm.Label("mmu_bx_p");
-                asm.B(0x83, 0xf8, 0x28); asm.JccAbs(0x82, 0x0040c42bu); // < 40 -> swallow!
-                asm.B(0x8b, 0x86, 0x40, 0x05, 0x00, 0x00);
-                asm.B(0x2b, 0x86, 0x38, 0x05, 0x00, 0x00);
-                asm.Jns("mmu_by_p"); asm.B(0xf7, 0xd8); asm.Label("mmu_by_p");
-                asm.B(0x83, 0xf8, 0x28); asm.JccAbs(0x82, 0x0040c42bu); // < 40 -> swallow!
-                asm.JmpAbs(0x0040bc21u);
+                EmitBoxDragBranch(asm, cfg.FixSimMinor, 0x0040bc21u, 0x0040c42bu);
 
                 patchJobs.Add(delegate
                 {

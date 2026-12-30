@@ -6,7 +6,7 @@
 
 ## 2. 模块
 
-[GameLaunch.cs](../Launcher/src/GameLaunch.cs) 管理战役、读档选择和游戏进程。[PatchConfig.cs](../Shared/PatchConfig.cs)、[PatchIni.cs](../Shared/PatchIni.cs) 和 [GameResources.cs](../Shared/GameResources.cs) 负责配置和资源目录。[DdrawProxy.cs](src/DdrawProxy.cs) 在首次创建 DirectDraw 对象时加载设置并初始化补丁。[PatchEngine.cs](src/PatchEngine.cs) 和五个 `PatchFixes_*.cs` 按功能应用修改，位置分布见[补丁规范](PATCH_SPEC.md)。
+[GameLaunch.cs](../Launcher/src/GameLaunch.cs) 管理战役、读档选择和游戏进程。[PatchConfig.cs](../Shared/PatchConfig.cs)、[PatchIni.cs](../Shared/PatchIni.cs) 和 [GameResources.cs](../Shared/GameResources.cs) 负责配置和资源目录。[DdrawProxy.cs](src/DdrawProxy.cs) 在首次创建 DirectDraw 对象时加载设置并初始化补丁。[PatchEngine.cs](src/PatchEngine.cs) 和五个 `PatchFixes_*.cs` 按功能应用修改。
 
 游戏启动时不比对主程序版本或摘要。补丁应用时仅对要修改的位置逐项核对字节。未适配程序可能崩溃。
 
@@ -121,7 +121,7 @@
 | `fix_flc_skip` | `1` | 修复 `FLC_DecodeColor256` 漏加 `skip` 偏移及 `FLC_Open` 头部校验逻辑反写 |
 | `fix_font_cache` | `1` | 修复 `GdiFont_DrawText` 未写回文本缓存键导致每帧重复 GDI/`DDLock` 渲染 |
 | `fix_briefing_preview` | `1` | 修复简报/图鉴 3D 预览 `SSH%d.FLC` 背景备份坐标错位（`200,100 -> 190,35`） |
-| `fix_sim_minor` | `1` | 修复护甲未初始化栈浮点、爆炸次生火焰随机上限、寻路递归锁与双武器射程等问题（含多项 UI/输入/实体加固） |
+| `fix_sim_minor` | `1` | 修复框选起点纵坐标，统一绿框与实际选区的拖动门槛。另修复护甲初值、爆炸次生火焰随机上限、寻路递归锁与双武器射程等问题 |
 
 ### `[multiplayer]`（3 项）
 

@@ -31,7 +31,7 @@ jobs:
       - name: Package FFmpeg source and calculate SHA-256
         shell: powershell
         run: |
-          Compress-Archive -LiteralPath Assets/source/ffmpeg-9.1.tar.xz,Assets/build_ffmpeg.sh -DestinationPath Launcher/dist/ffmpeg-9.1-source.zip
+          Compress-Archive -LiteralPath Assets/source/ffmpeg-9.1.tar.xz,Assets/build_ffmpeg.sh,Assets/ffmpeg-cinepak.patch -DestinationPath Launcher/dist/ffmpeg-9.1-source.zip
           Set-Location Launcher/dist
           Get-FileHash Lord2_Setup_Suite.zip,ffmpeg-9.1-source.zip | ForEach-Object {
             $_.Hash.ToLowerInvariant() + '  ' + (Split-Path $_.Path -Leaf)

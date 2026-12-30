@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Runtime.InteropServices;
 
 namespace Lord2Patch
 {
@@ -104,6 +105,8 @@ namespace Lord2Patch
             new PatchSig("ui_click_sel_p3_voice", 0x0041db78u, "6a 00 8b cf e8 8f 36 01 00"),
             new PatchSig("ui_order_move_own",     0x0041e25cu, "8b 0d c8 ae 45 00"),
             new PatchSig("ui_order_atk_own",      0x0041e386u, "a1 c8 ae 45 00"),
+            new PatchSig("ui_ctrl_point",         0x0040cc35u, "e8 46 35 00 00"),
+            new PatchSig("ui_ctrl_cursor",        0x00410572u, "33 db c7 44 24 28 08 00 00 00"),
             new PatchSig("ui_order_spc_own",      0x0041e422u, "a1 c8 ae 45 00"),
 
             // 14. UI-07 (Mem_Malloc full-table GlobalFree) & UI-08 (Mem_Free validate before GlobalFree)
@@ -120,6 +123,7 @@ namespace Lord2Patch
 
             // 17. UI-20 (BoxSelect threshold + WM_MOUSEMOVE jitter tolerance) & UI-26#4 (no fake LBUTTONUP(0,0))
             new PatchSig("ui_box_select_thresh",  0x0040bc49u, "8b 86 34 05 00 00"),
+            new PatchSig("ui_box_draw_thresh",    0x0040d1f3u, "8b 86 34 05 00 00"),
             new PatchSig("ui_dblclick_jitter",    0x00441628u, "8b 44 24 2c 66 c7 05 34 af 45 00 d0 07"),
             new PatchSig("ui_outside_lbtnup",     0x0044165cu, "6a 00 6a 00 68 02 02 00 00 53 ff d6"),
 
@@ -589,6 +593,9 @@ namespace Lord2Patch
                 asm.JccAbs(0x84, 0x0041e291u);
                 asm.JmpAbs(0x0041e338u);
 
+                uint vaCtrlPoint, vaCtrlCursor;
+                EmitForceAttackInput(asm, out vaCtrlPoint, out vaCtrlCursor);
+
                 // UI-05: OrderAttack owner check
                 asm.Align(16);
                 uint vaOaOwn = asm.Label("ui_order_atk_own");
@@ -600,8 +607,8 @@ namespace Lord2Patch
                 asm.B(0x3a, 0xc8);
                 asm.Jne("uoa_ai");
                 asm.B(0x80, 0xbe); asm.U32(0x8au); asm.B(0x00);
-                asm.JccAbs(0x85, 0x0041e3b2u);
-                asm.JmpAbs(0x0041e3d5u);
+                asm.JccAbs(0x84, 0x0041e3d5u);
+                asm.Jmp("ctrl_local_order");
                 asm.Label("uoa_ai");
                 asm.B(0x8a, 0x4c, 0x24, 0x20);                     // cl = param_2
                 asm.B(0x38, 0x8e); asm.U32(0x8bu);
@@ -680,18 +687,13 @@ namespace Lord2Patch
                 asm.B(0x3d); asm.U32(0x100u);
                 asm.JmpAbs(0x00410b77u);
 
-                // UI-20: BoxSelect requires |dx| >= 16 || |dy| >= 16 (fixes narrow drag boxes!)
+                // UI-20: Draw and commit exactly the same world-space rectangle.
                 asm.Align(16);
                 uint vaBoxThresh = asm.Label("ui_box_select_thresh");
-                asm.B(0x8b, 0x86); asm.U32(0x534u);
-                asm.B(0x2b, 0x86); asm.U32(0x53cu);
-                asm.Jns("ubt_dxp"); asm.B(0xf7, 0xd8); asm.Label("ubt_dxp");
-                asm.B(0x83, 0xf8, 0x10); asm.JccAbs(0x8d, 0x0040bc7bu); // >= 16 -> box select
-                asm.B(0x8b, 0x86); asm.U32(0x538u);
-                asm.B(0x2b, 0x86); asm.U32(0x540u);
-                asm.Jns("ubt_dyp"); asm.B(0xf7, 0xd8); asm.Label("ubt_dyp");
-                asm.B(0x83, 0xf8, 0x10); asm.JccAbs(0x8d, 0x0040bc7bu);
-                asm.JmpAbs(0x0040bcb5u);
+                EmitBoxDragBranch(asm, true, 0x0040bc7bu, 0x0040bcb5u);
+                asm.Align(16);
+                uint vaBoxDraw = asm.Label("ui_box_draw_thresh");
+                EmitBoxDragBranch(asm, true, 0x0040d22bu, 0x0040d31fu);
 
                 // UI-20: WM_MOUSEMOVE anchor jitter guard (ignore < 5px shake during 500ms double-click window)
                 asm.Align(16);
@@ -854,12 +856,14 @@ namespace Lord2Patch
 
                 patchJobs.Add(delegate
                 {
-                    int ok = 0, expect = cfg.HelpNewUnitsFirst ? 20 : 25;
+                    int ok = 0, expect = cfg.HelpNewUnitsFirst ? 23 : 28;
                     if (VerifyAndWrite(GetSig("ui_click_sel_p2"),       MakeJmpPatch(0x0041daefu, vaCsP2, 5), log)) ok++;
                     if (VerifyAndWrite(GetSig("ui_click_sel_p3"),       MakeJmpPatch(0x0041db3fu, vaCsP3, 5), log)) ok++;
                     if (VerifyAndWrite(GetSig("ui_click_sel_p3_voice"), MakeJmpWindow(GetSig("ui_click_sel_p3_voice"), vaCsP3Voice, 4, 0), log)) ok++;
                     if (VerifyAndWrite(GetSig("ui_order_move_own"),     MakeJmpPatch(0x0041e25cu, vaOmOwn, 6), log)) ok++;
                     if (VerifyAndWrite(GetSig("ui_order_atk_own"),      MakeJmpPatch(0x0041e386u, vaOaOwn, 5), log)) ok++;
+                    if (VerifyAndWrite(GetSig("ui_ctrl_point"),         MakeJmpPatch(0x0040cc35u, vaCtrlPoint, 5), log)) ok++;
+                    if (VerifyAndWrite(GetSig("ui_ctrl_cursor"),        MakeJmpPatch(0x00410572u, vaCtrlCursor, 10), log)) ok++;
                     if (VerifyAndWrite(GetSig("ui_order_spc_own"),      MakeJmpPatch(0x0041e422u, vaOsOwn, 5), log)) ok++;
                     if (VerifyAndWrite(GetSig("ui_mem_malloc_full"),    MakeJmpPatch(0x0044102du, vaMmFull, 9), log)) ok++;
                     if (VerifyAndWrite(GetSig("ui_mem_free_nop"),       new byte[] { 0x90, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90 }, log)) ok++;
@@ -868,6 +872,7 @@ namespace Lord2Patch
                     if (VerifyAndWrite(GetSig("ui_err_vsprintf_2"),     MakeCallPatch(0x004413a8u, vaSafeVsprintf, 5), log)) ok++;
                     if (VerifyAndWrite(GetSig("ui_goption_zero"),       MakeJmpPatch(0x00410b6eu, vaGoptZero, 9), log)) ok++;
                     if (VerifyAndWrite(GetSig("ui_box_select_thresh"),  MakeJmpPatch(0x0040bc49u, vaBoxThresh, 6), log)) ok++;
+                    if (VerifyAndWrite(GetSig("ui_box_draw_thresh"),    MakeJmpPatch(0x0040d1f3u, vaBoxDraw, 6), log)) ok++;
                     if (VerifyAndWrite(GetSig("ui_dblclick_jitter"),    MakeJmpPatch(0x00441628u, vaDblJitter, 13), log)) ok++;
                     if (VerifyAndWrite(GetSig("ui_outside_lbtnup"),     MakeJmpPatch(0x0044165cu, vaOutUp, 12), log)) ok++;
                     if (VerifyAndWrite(GetSig("ui_gsave_check"),        MakeJmpPatch(0x00411273u, vaGsaveChk, 7), log)) ok++;
@@ -887,6 +892,124 @@ namespace Lord2Patch
                     else log("WARN: fix_ui_hardening partial=" + ok + "/" + expect);
                 });
             }
+        }
+
+        [UnmanagedFunctionPointer(CallingConvention.StdCall)]
+        private delegate void BattleHoverFn(IntPtr game, IntPtr window, uint msg, int keys, int point);
+        private static readonly BattleHoverFn s_battleHover = DdrawProxy.UpdateBattleHover;
+
+        // ESI = selected station. Both the preview and the local order must
+        // skip unarmed members of a mixed selection. Clobbers EAX and EDX.
+        private static void EmitArmedStationTest(Asm32 asm)
+        {
+            asm.B(0x0f, 0xb6, 0x46, 0x10, 0x69, 0xc0); asm.U32(0xe8u);
+            asm.B(0x8b, 0x15); asm.U32(GStationMgr);
+            asm.B(0x03, 0x42, 0x04, 0xf6, 0x40, 0x04, 0x10);
+        }
+
+        private static void EmitForceAttackInput(Asm32 asm, out uint point, out uint cursor)
+        {
+            // DispatchEvent already pushed HWND, msg, wParam and lParam. Pass
+            // MainGame as the fifth stack slot. The stdcall bridge pops all five.
+            asm.Align(16);
+            point = asm.Label("ui_ctrl_point");
+            asm.B(0x56);                                    // push esi (MainGame)
+            asm.CallAbs(unchecked((uint)Marshal.GetFunctionPointerForDelegate(s_battleHover).ToInt32()));
+            asm.JmpAbs(0x0040cc3au);
+
+            // After the native map pick and hidden-unit check, but BEFORE the
+            // stock aggregate evaluates a weapon and changes shooter+0x144.
+            // The original UI, minimap and placement paths retain their rules.
+            asm.Align(16);
+            cursor = asm.Label("ui_ctrl_cursor");
+            asm.B(0xf6, 0x44, 0x24, 0x40, 0x08);            // hover copy of MK_CONTROL
+            asm.Je("ctrl_cursor_stock");
+            asm.B(0x66, 0x83, 0xbd); asm.U32(0x67cu); asm.B(0x00);
+            asm.Jne("ctrl_cursor_stock");
+            asm.B(0x33, 0xdb, 0x89, 0x5c, 0x24, 0x24);      // slot = 0, has armed selection = 0
+            asm.Label("ctrl_scan");
+            asm.B(0x8b, 0x74, 0x9f, 0x08, 0x85, 0xf6);      // edi = StationMgr
+            asm.Je("ctrl_next");
+            asm.B(0x80, 0xbe); asm.U32(0x8au); asm.B(0x00);
+            asm.Je("ctrl_next");
+            asm.B(0x8a, 0x46, 0x12, 0x3a, 0x45, 0x29);
+            asm.Jne("ctrl_next");
+            EmitArmedStationTest(asm);
+            asm.Je("ctrl_next");
+            asm.B(0xc6, 0x44, 0x24, 0x24, 0x01);
+            asm.B(0x8b, 0x44, 0x24, 0x20);                 // picked station, or null for ground
+            asm.Call("ctrl_weapon");
+            asm.B(0x85, 0xc0);
+            asm.JccAbs(0x85, 0x00410973u);                  // attack
+            asm.Label("ctrl_next");
+            asm.B(0x43, 0x81, 0xfb); asm.U32(4000u);
+            asm.Jb("ctrl_scan");
+            asm.B(0x80, 0x7c, 0x24, 0x24, 0x00);
+            asm.JccAbs(0x85, 0x00410923u);                  // armed but incompatible
+            asm.Label("ctrl_cursor_stock");
+            asm.B(0x33, 0xdb, 0xc7, 0x44, 0x24, 0x28); asm.U32(8u);
+            asm.JmpAbs(0x0041057cu);
+
+            // ESI = shooter, EAX = target (null only for empty ground).
+            // Return a weapon ID without leaving a preview weapon selected.
+            asm.Align(16);
+            asm.Label("ctrl_weapon");
+            asm.B(0x85, 0xc0);
+            asm.Je("ground_weapon");
+            asm.B(0x3b, 0xc6);
+            asm.Je("ctrl_none");
+            asm.B(0xff, 0xb6); asm.U32(0x144u);
+            asm.B(0x50, 0x56, 0x8b, 0x0d); asm.U32(GMap);
+            asm.CallAbs(0x00419a50u);                        // Station_EvaluateWeaponTarget
+            asm.B(0x8b, 0x96); asm.U32(0x144u);
+            asm.B(0x8f, 0x86); asm.U32(0x144u);
+            asm.B(0x84, 0xc0);
+            asm.Je("ctrl_none");
+            asm.B(0x8b, 0xc2, 0xc3);
+            asm.Label("ctrl_none");
+            asm.B(0x33, 0xc0, 0xc3);
+
+            // StationMgr_OrderAttack: EBP/EDI = X/Y. Normal orders pass -1.
+            // A lost or incompatible target never becomes a ground order.
+            asm.Align(16);
+            asm.Label("ctrl_local_order");
+            asm.B(0x83, 0xfd, 0xff);
+            asm.JccAbs(0x84, 0x0041e3b2u);
+            EmitArmedStationTest(asm);
+            asm.JccAbs(0x84, 0x0041e3d5u);
+            asm.B(0x8b, 0x44, 0x24, 0x24, 0x85, 0xc0);
+            asm.Je("ctrl_order_test");
+            asm.B(0x50, 0x8b, 0x0d); asm.U32(GStationMgr);
+            asm.CallAbs(FnStationGetById);
+            asm.B(0x85, 0xc0);
+            asm.JccAbs(0x84, 0x0041e3d5u);
+            asm.Label("ctrl_order_test");
+            asm.Call("ctrl_weapon");
+            asm.B(0x85, 0xc0);
+            asm.JccAbs(0x84, 0x0041e3d5u);
+            asm.B(0x89, 0x86); asm.U32(0x144u);
+            asm.JmpAbs(0x0041e3b2u);                        // original ID + XY, voice
+        }
+
+        // ESI = MainGame. The original push ecx at 0x40bc9c passes y1 to BoxSelect.
+        // Load it before either axis can accept the drag, including right-to-left drags.
+        // The minimap can be enabled independently of UI-20, so mirror the stock rule there.
+        private static void EmitBoxDragBranch(Asm32 asm, bool allowNarrow, uint drag, uint click)
+        {
+            byte threshold = (byte)(allowNarrow ? 16 : 40);
+            asm.B(0x8b, 0x8e); asm.U32(0x538u);                  // ecx = y1
+            asm.B(0x8b, 0x86); asm.U32(0x534u);
+            asm.B(0x2b, 0x86); asm.U32(0x53cu);                 // eax = x1 - x2
+            asm.B(0x99, 0x33, 0xc2, 0x2b, 0xc2);               // cdq; xor eax,edx; sub eax,edx
+            asm.B(0x83, 0xf8, threshold);
+            if (allowNarrow) asm.JccAbs(0x83, drag);            // either axis >= 16
+            else asm.JccAbs(0x82, click);                       // stock requires both >= 40
+            asm.B(0x8b, 0xc1);
+            asm.B(0x2b, 0x86); asm.U32(0x540u);                 // eax = y1 - y2
+            asm.B(0x99, 0x33, 0xc2, 0x2b, 0xc2);
+            asm.B(0x83, 0xf8, threshold);
+            asm.JccAbs(0x83, drag);
+            asm.JmpAbs(click);
         }
 
         // Shared 6-site call helper replacing `lea edx, [ebx+ecx-1]; xor ebx, ebx`.

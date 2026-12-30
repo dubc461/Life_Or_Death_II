@@ -27,6 +27,7 @@ $lordSetupName = 'Lord2Launcher.exe'
 $lordPayload = [ordered]@{
     'THIRD_PARTY_NOTICES.md' = Join-Path $PSScriptRoot 'THIRD_PARTY_NOTICES.md'
     'tools\ffmpeg.exe' = Join-Path $lordAssetsRoot 'tools\ffmpeg.exe'
+    'tools\ffmpeg-arm64.exe' = Join-Path $lordAssetsRoot 'tools\ffmpeg-arm64.exe'
     'tools\ffmpeg.LICENSE.txt' = Join-Path $lordAssetsRoot 'tools\ffmpeg.LICENSE.txt'
 }
 foreach ($file in $lordPatchOutputs) {

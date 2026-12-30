@@ -8,7 +8,7 @@ using System.Threading;
 
 namespace Lord2Patch
 {
-    public static unsafe class DdrawProxy
+    public static unsafe partial class DdrawProxy
     {
         // ============================================================
         // Constants (DirectDraw 1.0 / Win32)
@@ -75,16 +75,24 @@ namespace Lord2Patch
         private const int SPI_GETWORKAREA = 0x0030;
 
         private const uint WM_DESTROY = 0x0002;
+        private const uint WM_KILLFOCUS = 0x0008;
         private const uint WM_MOVE = 0x0003;
         private const uint WM_SIZE = 0x0005;
         private const uint WM_ACTIVATEAPP = 0x001C;
         private const uint WM_PAINT = 0x000F;
         private const uint WM_ERASEBKGND = 0x0014;
         private const uint WM_SETCURSOR = 0x0020;
+        private const uint WM_INPUT = 0x00ff;
+        private const uint WM_KEYDOWN = 0x0100;
+        private const uint WM_KEYUP = 0x0101;
+        private const uint WM_SYSKEYDOWN = 0x0104;
+        private const uint WM_SYSKEYUP = 0x0105;
         private const uint WM_MOUSEMOVE = 0x0200;
         private const uint WM_LBUTTONDOWN = 0x0201;
         private const uint WM_LBUTTONUP = 0x0202;
         private const uint WM_LBUTTONDBLCLK = 0x0203;
+        private const int MK_CONTROL = 0x0008;
+        private const int VK_CONTROL = 0x11;
         private const uint WM_RBUTTONDOWN = 0x0204;
         private const uint WM_RBUTTONUP = 0x0205;
         private const uint WM_RBUTTONDBLCLK = 0x0206;
@@ -95,6 +103,7 @@ namespace Lord2Patch
         private const uint Lord2WinOriginX = 0x0045B0D0;
         private const uint Lord2WinOriginY = 0x0045B0D4;
         private const uint Lord2GMainGame = 0x0045AEC8;
+        private const uint Lord2GActiveCursor = 0x0045B0C0;
         private const uint Lord2GActiveMovie = 0x0045B088;
         private const uint Lord2GActiveWndProcCb = 0x0045B098;
         private const uint Lord2GInModalFreeze = 0x0045DFCC;
@@ -190,6 +199,9 @@ namespace Lord2Patch
         private static extern bool IsWindow(IntPtr hWnd);
 
         [DllImport("user32.dll")]
+        private static extern short GetAsyncKeyState(int key);
+
+        [DllImport("user32.dll")]
         private static extern bool GetClientRect(IntPtr hWnd, out RECT lpRect);
 
         [DllImport("user32.dll")]
@@ -233,6 +245,9 @@ namespace Lord2Patch
 
         [DllImport("user32.dll")]
         private static extern IntPtr SetCursor(IntPtr hCursor);
+
+        [DllImport("user32.dll")]
+        private static extern IntPtr GetCursor();
 
         [DllImport("kernel32.dll", CharSet = CharSet.Ansi)]
         private static extern IntPtr GetModuleHandleA(string lpModuleName);
@@ -400,7 +415,6 @@ namespace Lord2Patch
         private static IntPtr s_hookGetCursorPosPtr;
         private static bool s_isLord2Exe;
         private static bool s_hasFocus = true;
-
         private static int s_clientW = 640;
         private static int s_clientH = 480;
         private static int s_vpX = 0;
@@ -676,6 +690,7 @@ namespace Lord2Patch
         private static void ApplyDisplayConfig(PatchConfig cfg, string baseDir)
         {
             s_cfgWindowed = cfg.Windowed != 0;
+            s_fixForceAttack = cfg.FixSimMinor;
             s_cfgScale = cfg.Scale;
             s_cfgKeepAspect = cfg.KeepAspect != 0;
             s_cfgMaxFps = cfg.FpsCap;
@@ -809,6 +824,7 @@ namespace Lord2Patch
 
         private static int DD_SetDisplayMode(IntPtr self, uint w, uint h, uint bpp)
         {
+            ResetBattleInput();
             lock (s_sync)
             {
                 DirectDrawObj dd = GetDD(self);
@@ -1392,6 +1408,7 @@ namespace Lord2Patch
             {
                 s_origWndProc = (IntPtr)prev;
                 SetWindowLongA(hWnd, GWL_WNDPROC, s_subclassWndProcPtr.ToInt32());
+                InstallBattleInput(hWnd);
                 Log("Installed WndProc subclass on hWnd=0x" + hWnd.ToInt64().ToString("X8") +
                     " prev=0x" + s_origWndProc.ToInt64().ToString("X8"));
             }
@@ -1518,16 +1535,22 @@ namespace Lord2Patch
             s_needClearBars = true;
         }
 
-        private static void MapClientToGame(int cx, int cy, int gameW, int gameH, out int gx, out int gy)
+        private static int MapViewportPixel(int pixel, int viewSize, int gameSize, bool edgeScroll)
+        {
+            // StretchDIBits samples the center of the destination pixel. Only
+            // the battle edge-scroll poll needs to reach a cropped outer texel.
+            if (pixel < 0 || (edgeScroll && pixel == 0)) return 0;
+            if (pixel >= viewSize || (edgeScroll && pixel == viewSize - 1)) return gameSize - 1;
+            return (int)(((2L * pixel + 1) * gameSize) / (2L * viewSize));
+        }
+
+        private static void MapClientToGame(int cx, int cy, int gameW, int gameH, out int gx, out int gy,
+            bool edgeScroll = false)
         {
             int vw = s_vpW > 0 ? s_vpW : gameW;
             int vh = s_vpH > 0 ? s_vpH : gameH;
-            gx = (int)(((long)(cx - s_vpX) * gameW) / vw);
-            gy = (int)(((long)(cy - s_vpY) * gameH) / vh);
-            if (gx < 0) gx = 0;
-            if (gy < 0) gy = 0;
-            if (gx >= gameW) gx = gameW - 1;
-            if (gy >= gameH) gy = gameH - 1;
+            gx = MapViewportPixel(cx - s_vpX, vw, gameW, edgeScroll);
+            gy = MapViewportPixel(cy - s_vpY, vh, gameH, edgeScroll);
         }
 
         private static IntPtr SubclassedWndProc(IntPtr hWnd, uint msg, IntPtr wParam, IntPtr lParam)
@@ -1544,11 +1567,25 @@ namespace Lord2Patch
                 PollBgmTelemetry();
             }
 
-            if (msg == WM_ACTIVATEAPP)
+            if (msg == WM_ACTIVATEAPP) s_hasFocus = wParam != IntPtr.Zero;
+            if (msg == WM_KILLFOCUS || msg == WM_DESTROY || (msg == WM_ACTIVATEAPP && !s_hasFocus))
+                ResetBattleInput();
+            if (s_nativeHover != null)
             {
-                s_hasFocus = wParam != IntPtr.Zero;
+                if (msg == WM_INPUT)
+                {
+                    if (wParam == IntPtr.Zero) OnBattleKeyboard(hWnd, lParam);
+                    return DefWindowProcA(hWnd, msg, wParam, lParam);
+                }
+                if ((s_cursorSprite != IntPtr.Zero || s_rawSides != 0 || s_controlSides != 0 || s_ctrlLeftDown) &&
+                    !IsInActiveMainGameBattle()) ResetBattleInput();
+                if ((msg == WM_KEYDOWN || msg == WM_KEYUP || msg == WM_SYSKEYDOWN || msg == WM_SYSKEYUP) &&
+                    wParam.ToInt32() == VK_CONTROL)
+                    OnControlChange(hWnd, (lParam.ToInt32() & 0x01000000) != 0 ? 2 : 1,
+                        msg == WM_KEYDOWN || msg == WM_SYSKEYDOWN, false);
             }
-            else if (msg == WM_ERASEBKGND)
+
+            if (msg == WM_ERASEBKGND)
             {
                 s_needClearBars = true;
                 return (IntPtr)1;
@@ -1576,6 +1613,7 @@ namespace Lord2Patch
                 int hit = lParam.ToInt32() & 0xFFFF;
                 if (hit != HTCLIENT)
                 {
+                    ClearBattleCursor();
                     SetCursor(LoadCursorA(IntPtr.Zero, (IntPtr)32512)); // IDC_ARROW on titlebar/borders
                     return (IntPtr)1;
                 }
@@ -1583,13 +1621,14 @@ namespace Lord2Patch
             else if (msg == WM_MOUSEMOVE || msg == WM_LBUTTONDOWN || msg == WM_LBUTTONUP ||
                      msg == WM_LBUTTONDBLCLK || msg == WM_RBUTTONDOWN || msg == WM_RBUTTONUP || msg == WM_RBUTTONDBLCLK)
             {
+                if (s_nativeHover != null && (msg == WM_LBUTTONDOWN || msg == WM_LBUTTONUP))
+                    wParam = BattleButtonKeys(hWnd, msg, wParam);
                 int raw = lParam.ToInt32();
                 int cx = (short)(raw & 0xFFFF);
                 int cy = (short)((raw >> 16) & 0xFFFF);
                 int gx, gy;
                 lock (s_sync) { MapClientToGame(cx, cy, gameW, gameH, out gx, out gy); }
                 lParam = (IntPtr)((gy << 16) | (gx & 0xFFFF));
-                return CallWindowProcA(orig, hWnd, msg, wParam, lParam);
             }
             else if (msg == WM_PAINT)
             {
@@ -1615,7 +1654,18 @@ namespace Lord2Patch
                 return CallWindowProcA(orig, hWnd, msg, wParam, lParam);
             }
 
-            return CallWindowProcA(orig, hWnd, msg, wParam, lParam);
+            IntPtr result = CallWindowProcA(orig, hWnd, msg, wParam, lParam);
+            // Outside a forced preview Windows owns the normal game cursor.
+            if (msg == WM_SETCURSOR && s_cursorSprite == IntPtr.Zero && BattleFocused(hWnd))
+            {
+                byte* cursor = *(byte**)Lord2GActiveCursor;
+                if (cursor != null)
+                {
+                    IntPtr frame = *(IntPtr*)(cursor + 0x14);
+                    if (frame != IntPtr.Zero && GetCursor() != frame) SetCursor(frame);
+                }
+            }
+            return result;
         }
 
         private static void WritePatchLog(string msg)
@@ -1709,10 +1759,8 @@ namespace Lord2Patch
         private static bool HookedGetCursorPos(out POINT lpPoint)
         {
             bool ok = GetCursorPos(out lpPoint);
-            if (!ok) return false;
-
             IntPtr hWnd = s_hookedHwnd;
-            if (hWnd == IntPtr.Zero || !IsWindow(hWnd)) return true;
+            if (hWnd == IntPtr.Zero || !IsWindow(hWnd)) return ok;
 
             int gameW = 640, gameH = 480;
             lock (s_sync)
@@ -1720,8 +1768,9 @@ namespace Lord2Patch
                 if (s_activeDD != null) { gameW = s_activeDD.GameW; gameH = s_activeDD.GameH; }
             }
 
-            // Prevent runaway edge-scrolling when app is unfocused
-            if (!s_hasFocus || GetForegroundWindow() != hWnd)
+            // Lord2 ignores the return value. A failed poll at (0,0) would scroll
+            // the camera between mouse-down and release, changing the world rectangle.
+            if (!ok || !s_hasFocus || GetForegroundWindow() != hWnd)
             {
                 lpPoint.x = gameW / 2;
                 lpPoint.y = gameH / 2;
@@ -1762,7 +1811,7 @@ namespace Lord2Patch
             }
 
             int gx, gy;
-            lock (s_sync) { MapClientToGame(cli.x, cli.y, gameW, gameH, out gx, out gy); }
+            lock (s_sync) { MapClientToGame(cli.x, cli.y, gameW, gameH, out gx, out gy, inBattle); }
             if (!inBattle && gameW > 2 && gameH > 2)
             {
                 // Suppress pillarbox/letterbox black-bar WM_COMMAND(4..11) edge-scroll floods on non-battle screens
@@ -1929,6 +1978,7 @@ namespace Lord2Patch
                     }
                     CopyBytes((byte*)s_snapPtr, (byte*)pri.DibBits, bytes);
                     snap = s_snapPtr;
+                    if (s_cursorSprite != IntPtr.Zero) DrawBattleCursor((byte*)snap, w, h, pitch);
 
                     vpX = s_vpX; vpY = s_vpY; vpW = s_vpW; vpH = s_vpH;
                     cw = s_clientW; ch = s_clientH;
