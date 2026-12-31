@@ -108,8 +108,8 @@ namespace Lord2Patch
         public bool DebugLog = true;
         public string LogFile = "lord2patch.log";
 
-        // One table drives INI sections, parsing and the launcher's grouped switch.
-        // fix_cd_path stays independent so changing the group never changes resource lookup.
+        // One table drives INI sections, parsing and launcher defaults.
+        // fix_cd_path controls resource lookup independently.
         internal sealed class FixSetting
         {
             internal readonly string Section;

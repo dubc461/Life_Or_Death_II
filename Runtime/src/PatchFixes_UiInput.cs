@@ -1264,10 +1264,22 @@ namespace Lord2Patch
 
             // First row in MissionScore_Ctor is always y == 0x8c: reset skip flag for each new score screen
             asm.B(0x81, 0x7c, 0x24, 0x58); asm.U32(0x8cu);
-            asm.Jne(pfx + "calc_cnt");
+            asm.Jne(pfx + "row_origin");
             asm.B(0xc6, 0x05); asm.U32(vaScoreSkipAnim); asm.B(0x00);
 
-            asm.Label(pfx + "calc_cnt");
+            // MissionScore_Ctor passes coordinates on the original 640x480
+            // screen. Both stars and digits now draw on the centered bitmap
+            // (640x400 in MENU.RES), so remove its origin once per row.
+            asm.Label(pfx + "row_origin");
+            asm.B(0x8b, 0x4b, 0x04);                          // ecx = score surface
+            asm.B(0x85, 0xc9); asm.Je(pfx + "epilogue");
+            asm.B(0x0f, 0xb7, 0x41, 0x08);                    // eax = width
+            asm.B(0xba); asm.U32(640u);
+            asm.B(0x2b, 0xd0, 0xd1, 0xfa, 0x2b, 0xf2);        // esi -= (640 - width) / 2
+            asm.B(0x0f, 0xb7, 0x41, 0x0a);                    // eax = height
+            asm.B(0xba); asm.U32(480u);
+            asm.B(0x2b, 0xd0, 0xd1, 0xfa, 0x29, 0x54, 0x24, 0x58); // y -= (480 - height) / 2
+
             asm.B(0x8b, 0x44, 0x24, 0x5c);                    // mov eax, [esp+0x5c] (score)
             asm.B(0x85, 0xc0); asm.Jle(pfx + "stars_done");
             asm.B(0x33, 0xd2);                                // xor edx, edx

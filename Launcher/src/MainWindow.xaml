@@ -642,13 +642,7 @@
       <Grid Margin="0,0,0,6">
         <Border Style="{StaticResource Card}">
           <StackPanel>
-            <DockPanel>
-              <CheckBox x:Name="ChkBugfixes" DockPanel.Dock="Right" Style="{StaticResource Toggle}" IsChecked="True"
-                      ToolTip="统一开关计时、战斗、任务、存读档和音画等问题的修复。未切换时保留各项已有设置。">
-                <TextBlock x:Name="ChkBugfixesLabel" Text="修复游戏已知问题"/>
-              </CheckBox>
-              <TextBlock Text="游戏设置与日志" Style="{StaticResource SectionTitle}"/>
-            </DockPanel>
+            <TextBlock Text="游戏设置与日志" Style="{StaticResource SectionTitle}"/>
             <Grid Margin="0,12,0,0" IsEnabled="{Binding IsEnabled, ElementName=InstallSection}">
               <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="*"/>

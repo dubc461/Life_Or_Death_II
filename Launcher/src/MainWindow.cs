@@ -28,7 +28,6 @@ namespace Lord2Dist
         private static readonly Brush AccentBrush = Hex("#0067C0");
         private static readonly Brush SuccessBrush = Hex("#107C10");
         private static readonly Brush ErrorBrush = Hex("#C42B1C");
-        private static readonly Brush PartialBrush = Hex("#D97706");
         private static readonly string[] SpeedValues = new[] { "0.5", "0.75", "1.0", "1.25", "1.5", "2.0" };
         private static readonly string[] ResolutionValues = new[]
         {
@@ -49,11 +48,11 @@ namespace Lord2Dist
         private readonly Button LaunchMissionBtn, RefreshSavesBtn, BrowseSaveBtn, LaunchSaveBtn, OpenSaveDirBtn;
         private readonly CheckBox ChkShortcuts, ChkInstallPatch;
         private readonly CheckBox ChkWindowed, ChkSmooth, ChkArrow, ChkEdgeScroll, ChkSkipAvi;
-        private readonly CheckBox ChkUnfocusPause, ChkBugfixes, ChkAutoBackup, ChkTranscodeAvi, ChkQuickSave, ChkMissionBriefing, ChkHelpNewFirst, ChkKeyboardSkipOnly;
+        private readonly CheckBox ChkUnfocusPause, ChkAutoBackup, ChkTranscodeAvi, ChkQuickSave, ChkMissionBriefing, ChkHelpNewFirst, ChkKeyboardSkipOnly;
         private readonly RadioButton ScaleAuto, Scale1, Scale2, Scale3;
         private readonly TextBlock ProgressDetail, ProgressPct;
         private readonly TextBlock SaveVaultHint, FooterInfo, InstallLabel, InstallIcon;
-        private readonly TextBlock ChkBugfixesLabel, OptionsHint;
+        private readonly TextBlock OptionsHint;
         private readonly ComboBox SpeedCombo, ResolutionCombo, BackupCombo, MissionCombo, SaveCombo, QuickSaveKeyCombo, QuickLoadKeyCombo;
         private string _customResolutionValue;
         private string _customSpeedValue;
@@ -78,7 +77,6 @@ namespace Lord2Dist
         private bool _busy;
         private bool _refreshing;
         private bool _configUnavailable;
-        private bool _dirtyBugfixes;
         private bool _dirtySmooth;
         private bool _reopening;
 
@@ -133,7 +131,6 @@ namespace Lord2Dist
             ChkEdgeScroll = (CheckBox)F("ChkEdgeScroll");
             ChkSkipAvi = (CheckBox)F("ChkSkipAvi");
             ChkUnfocusPause = (CheckBox)F("ChkUnfocusPause");
-            ChkBugfixes = (CheckBox)F("ChkBugfixes");
             ChkAutoBackup = (CheckBox)F("ChkAutoBackup");
             ChkTranscodeAvi = (CheckBox)F("ChkTranscodeAvi");
             ChkQuickSave = (CheckBox)F("ChkQuickSave");
@@ -162,7 +159,6 @@ namespace Lord2Dist
             RunLogExpander = (Expander)F("RunLogExpander");
             AppIcon = (Image)F("AppIcon");
             DropOverlay = (Grid)F("DropOverlay");
-            ChkBugfixesLabel = (TextBlock)F("ChkBugfixesLabel");
             OptionsHint = (TextBlock)F("OptionsHint");
 
             foreach (string sv in SpeedValues) SpeedCombo.Items.Add(sv == "1.0" ? "1.0×  正常速度" : sv + "×");
@@ -237,12 +233,6 @@ namespace Lord2Dist
                 _dirtySmooth = true;
                 UpdateButtons();
             });
-            OnToggle(ChkBugfixes, () =>
-            {
-                _dirtyBugfixes = true;
-                SetBugfixState(ChkBugfixes.IsChecked == true, false);
-                UpdateButtons();
-            });
             PreviewDragEnter += OnDragEnterOver;
             PreviewDragOver += OnDragEnterOver;
             PreviewDragLeave += OnDragLeave;
@@ -314,13 +304,6 @@ namespace Lord2Dist
             catch (System.Security.SecurityException) { return null; }
         }
 
-        private void SetBugfixState(bool enabled, bool mixed)
-        {
-            ChkBugfixes.IsChecked = enabled;
-            ChkBugfixes.Background = mixed ? PartialBrush : AccentBrush;
-            ChkBugfixesLabel.Text = mixed ? "修复游戏已知问题 · 部分开启" : "修复游戏已知问题";
-        }
-
         private void LoadIniIntoControls(PatchConfig cfg)
         {
             ChkWindowed.IsChecked = (cfg.Windowed != 0);
@@ -334,11 +317,6 @@ namespace Lord2Dist
             ChkEdgeScroll.IsChecked = cfg.EdgeScrollFix;
             ChkSkipAvi.IsChecked = cfg.SkipAvi;
             ChkUnfocusPause.IsChecked = cfg.PauseOnUnfocus;
-
-            int enabled = 0;
-            foreach (var fix in PatchConfig.Fixes.Values)
-                if (fix.Read(cfg)) enabled++;
-            SetBugfixState(enabled > 0, enabled > 0 && enabled < PatchConfig.Fixes.Count);
 
             // Preserve valid manual values such as 0.25 or 3.25 on launch.
             string speed = cfg.GameSpeed.ToString("R", CultureInfo.InvariantCulture);
@@ -435,6 +413,18 @@ namespace Lord2Dist
             return index < 0 ? value : null;
         }
 
+        // Restore the defaults for a disabled group but retain per-fix INI overrides.
+        private bool UseDefaultFixes
+        {
+            get
+            {
+                if (!_state.HasPatchIni || _state.Config == null) return true;
+                foreach (var fix in PatchConfig.Fixes.Values)
+                    if (fix.Read(_state.Config)) return false;
+                return true;
+            }
+        }
+
         private Dictionary<string, string> CollectIniOverrides()
         {
             var d = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
@@ -463,12 +453,8 @@ namespace Lord2Dist
             int si = SpeedCombo.SelectedIndex;
             d["game_speed"] = si >= 0 && si < SpeedValues.Length ? SpeedValues[si] : (_customSpeedValue ?? "1.0");
 
-            // Never flatten a hand-edited INI when saving unrelated launch preferences.
-            if (_dirtyBugfixes || !_state.HasPatchIni)
-            {
-                string value = ChkBugfixes.IsChecked == true ? "1" : "0";
-                foreach (string key in PatchConfig.Fixes.Keys) d[key] = value;
-            }
+            if (UseDefaultFixes)
+                foreach (string key in PatchConfig.Fixes.Keys) d[key] = "1";
             d["quick_save_enable"] = (ChkQuickSave.IsChecked == true) ? "1" : "0";
             d["quick_save_key"] = SelectedHotkey(QuickSaveKeyCombo);
             d["quick_load_key"] = SelectedHotkey(QuickLoadKeyCombo);
@@ -502,7 +488,7 @@ namespace Lord2Dist
                 _refreshing = true;
                 try
                 {
-                    if (string.IsNullOrEmpty(pendingSettings)) _dirtyBugfixes = _dirtySmooth = false;
+                    if (string.IsNullOrEmpty(pendingSettings)) _dirtySmooth = false;
                     var cfg = _state.Config ?? new PatchConfig();
                     LoadIniIntoControls(string.IsNullOrEmpty(pendingSettings) ? cfg : PatchConfig.Parse(pendingSettings, cfg));
                 }
@@ -605,13 +591,13 @@ namespace Lord2Dist
             OpenDirBtn.IsEnabled = _state.DirectoryExists;
             LaunchBtn.IsEnabled = canPlay;
             bool input = PeekMsgFixEnabled;
-            bool clock = _state.HasPatchIni && !_dirtyBugfixes && _state.Config != null ? _state.Config.VirtualClock : ChkBugfixes.IsChecked == true;
+            bool clock = UseDefaultFixes || _state.Config.VirtualClock;
             // Disable dependent controls without clearing the user's selections.
             SpeedCombo.IsEnabled = clock;
             ChkUnfocusPause.IsEnabled = clock;
             ChkArrow.IsEnabled = input;
             string hint = "";
-            if (!clock) hint = "调节游戏速度和切出时自动暂停需要启用“修复游戏已知问题”中的计时修复。";
+            if (!clock) hint = "如需调节游戏速度或在切出时自动暂停，请在 lord2patch.ini 中设置 virtual_clock = 1。";
             if (!input) hint += (clock ? "" : Environment.NewLine) +
                 "开启“优化画面流畅度和按键响应”后，可使用方向键、键盘跳过、战役直达和快捷存读档。";
             OptionsHint.Text = hint;
@@ -627,7 +613,6 @@ namespace Lord2Dist
             ChkQuickSave.IsEnabled = !_busy && input;
             ChkHelpNewFirst.IsEnabled = !_busy;
             ChkKeyboardSkipOnly.IsEnabled = !_busy && input;
-            ChkBugfixes.IsEnabled = !_busy;
             UpdateHotkeyControls();
         }
 
@@ -761,7 +746,6 @@ namespace Lord2Dist
             ChkTranscodeAvi.IsChecked = TakeHandoffValue("TRANSCODE") != "0";
             ChkShortcuts.IsChecked = TakeHandoffValue("SHORTCUTS") != "0";
             ChkAutoBackup.IsChecked = TakeHandoffValue("BACKUP") != "0";
-            _dirtyBugfixes = TakeHandoffValue("FIXES_CHANGED") == "1";
             _dirtySmooth = TakeHandoffValue("SMOOTH_CHANGED") == "1";
             RefreshState(pendingSettings: TakeHandoffValue("SETTINGS"));
 
@@ -798,7 +782,6 @@ namespace Lord2Dist
                 // without creating the game's active lord2patch.ini.
                 if (!req.InstallPatch)
                 {
-                    start.EnvironmentVariables[HandoffPrefix + "FIXES_CHANGED"] = _dirtyBugfixes ? "1" : "0";
                     start.EnvironmentVariables[HandoffPrefix + "SMOOTH_CHANGED"] = _dirtySmooth ? "1" : "0";
                     start.EnvironmentVariables[HandoffPrefix + "SETTINGS"] =
                         Lord2Shared.PatchIni.Update("", req.Settings);
